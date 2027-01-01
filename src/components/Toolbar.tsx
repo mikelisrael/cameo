@@ -9,14 +9,20 @@ import {
   isImage,
   type GradientName,
 } from '../lib/background'
-import type { Format, Frame, Match, PassportIssue, PassportSize, Shadow } from '../lib/compose'
+import {
+  LABEL,
+  type Format,
+  type Frame,
+  type Match,
+  type PassportIssue,
+  type PassportSize,
+  type Shadow,
+} from '../lib/compose'
 import type { Diagnostics, Timings } from '../lib/protocol'
 import { upscaleMb } from '../lib/upscale'
 import type { Item } from './Queue'
 import { CheckIcon, ChevronDownIcon, PlusIcon, DownloadIcon, InfoIcon, LockIcon, ShareIcon, Spinner } from './icons'
 import { Segmented } from './Segmented'
-
-const LABEL: Record<Format, string> = { png: 'PNG', webp: 'WebP', jpg: 'JPG' }
 
 const SIZES: { value: Frame; label: string }[] = [
   { value: 'photo', label: 'Whole' },

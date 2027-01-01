@@ -41,6 +41,13 @@ export const DownloadIcon = (p: P) => (
   </svg>
 )
 
+export const CopyIcon = (p: P) => (
+  <svg {...base(p)}>
+    <rect x="9" y="9" width="11" height="11" rx="2.5" />
+    <path d="M15 5.5A2.5 2.5 0 0 0 12.5 4h-6A2.5 2.5 0 0 0 4 6.5v6A2.5 2.5 0 0 0 5.5 15" />
+  </svg>
+)
+
 export const PlusIcon = (p: P) => (
   <svg {...base(p)}>
     <path d="M12 5v14M5 12h14" />
