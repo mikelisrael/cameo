@@ -14,7 +14,18 @@ import { Compare } from './components/Compare'
 import { EditBar } from './components/EditBar'
 import type { BrushSettings, EditorHandle, Tool } from './components/Editor'
 import { useFileIntake } from './components/DropZone'
-import { AlertIcon, CameraIcon, DropMark, InfoIcon, LockIcon, ResetIcon, Spinner, UploadIcon } from './components/icons'
+import {
+  AlertIcon,
+  CameraIcon,
+  CheckIcon,
+  DropMark,
+  InfoIcon,
+  LockIcon,
+  ResetIcon,
+  Spinner,
+  UploadIcon,
+} from './components/icons'
+import { ImageMenu } from './components/ImageMenu'
 import { Queue, type Item } from './components/Queue'
 import { Shortcuts } from './components/Shortcuts'
 import { paintBackground } from './lib/background'
@@ -87,12 +98,22 @@ const DISPLAY_SIDE = 2048
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
 
+/** Phone or tablet, read from the operating system. Hover queries can't be trusted to tell: a Windows
+ * PC with a touchscreen was offered the share sheet (1 January 2027). iPadOS presents itself as a Mac. */
+const isPhone =
+  typeof navigator !== 'undefined' &&
+  (/Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1))
+
+/** The one notice that reports success. */
+const COPIED = 'Image copied'
+
 /** Touch devices that can hand a PNG to the share sheet (iOS "Save Image", WhatsApp, …). Desktop
  * browsers can share files too, but a plain download is what people expect there. */
 const shareFiles = (() => {
   try {
     return (
-      matchMedia('(any-hover: none)').matches &&
+      isPhone &&
       typeof navigator.canShare === 'function' &&
       navigator.canShare({ files: [new File([], 'cutout.png', { type: 'image/png' })] })
     )
@@ -226,6 +247,9 @@ export default function App() {
   const fromPicker = useRef(false)
   const tapSeq = useRef(0) // the latest tap's number, so a slow decode doesn't clear a newer marker
   const [notice, setNotice] = useState<string | null>(null)
+  // Where the picture's right-click menu is open, in viewport pixels.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const closeMenu = useCallback(() => setMenu(null), [])
   const entries = useRef(new Map<string, Entry>())
   const revealed = useRef(new Set<string>())
   // Pictures picked as backgrounds, by fill id ('image:<n>'). They live until Start over, because
@@ -352,8 +376,7 @@ export default function App() {
             const last = all.length >= 2 && all.every((i) => i.id === id || i.state === 'done')
             announce(last ? `All ${all.length} cut-outs ready.` : `${file.name}: cut-out ready.`)
             // A short tick on phones. Android only: iOS Safari has no vibrate, so this is a no-op there.
-            if (document.visibilityState === 'visible' && matchMedia('(any-hover: none)').matches)
-              navigator.vibrate?.(12)
+            if (document.visibilityState === 'visible' && isPhone) navigator.vibrate?.(12)
             setSelected((s) => s ?? id)
           })
           .catch((err: Error) => {
@@ -698,87 +721,99 @@ export default function App() {
     if (!webp && format === 'webp') setFormat('png')
   }, [webp, format])
 
+  // The selected picture as picked now, in the format asked for: a Blob when the render made ahead is
+  // still current (share() needs it inside the tap's gesture), else the promise of a new one.
+  const renderCurrent = useCallback(
+    (as: Format): Blob | Promise<Blob> => {
+      const e = entries.current.get(selected!)!
+      // The pre-rendered image counts only once it has the background and format picked now (a
+      // swatch tap or format change re-renders it, which takes a moment on a large photo).
+      // In ID mode the face may still be being found: the framed render is then the no-face
+      // centring, so it is not ready, and the export below waits for the face.
+      const facePending = frame === 'passport' && !!passport && !passport.faces && !faces?.failed
+      const ready = facePending
+        ? null
+        : frame === 'photo'
+          ? full &&
+            full.id === selected &&
+            full.fill === fill &&
+            full.version === editVersion &&
+            full.format === as &&
+            full.shadow === shadowId &&
+            full.match === matchId
+            ? full.blob
+            : null
+          : framed &&
+              framed.id === selected &&
+              framed.fill === fill &&
+              framed.version === editVersion &&
+              framed.format === as &&
+              framed.frame === frame &&
+              framed.passport === passportId &&
+              framed.shadow === shadowId &&
+              framed.match === matchId
+            ? framed.blob
+            : null
+      if (ready) return ready
+      return (async () => {
+        const exportPassport: Passport | undefined =
+          facePending && passport
+            ? { ...passport, faces: await faceRef.current.find(selected!, e.result!.original).catch(() => null) }
+            : passport
+        return exportImage(
+          e.result!.original,
+          e.edited ?? e.result!.mask,
+          fill ?? undefined,
+          e.result!.colors,
+          as,
+          frame,
+          images.current,
+          shadow,
+          undefined,
+          exportPassport,
+          match,
+        )
+      })()
+    },
+    [selected, fill, full, framed, editVersion, frame, shadow, shadowId, match, matchId, passport, passportId, faces],
+  )
+
   const save = useCallback(async () => {
     const e = selected ? entries.current.get(selected) : undefined
     if (!e?.result) return
     const name = downloadName(e.file.name, format)
-    // The pre-rendered image counts only once it has the background and format picked now (a
-    // swatch tap or format change re-renders it, which takes a moment on a large photo).
-    // In ID mode the face may still be being found: the framed render is then the no-face
-    // centring, so it is not ready, and the export below waits for the face.
-    const facePending = frame === 'passport' && !!passport && !passport.faces && !faces?.failed
-    const ready = facePending
-      ? null
-      : frame === 'photo'
-        ? full &&
-          full.id === selected &&
-          full.fill === fill &&
-          full.version === editVersion &&
-          full.format === format &&
-          full.shadow === shadowId &&
-          full.match === matchId
-          ? full.blob
-          : null
-        : framed &&
-            framed.id === selected &&
-            framed.fill === fill &&
-            framed.version === editVersion &&
-            framed.format === format &&
-            framed.frame === frame &&
-            framed.passport === passportId &&
-            framed.shadow === shadowId &&
-            framed.match === matchId
-          ? framed.blob
-          : null
-    if (shareFiles && ready) {
+    const out = renderCurrent(format)
+    if (shareFiles && out instanceof Blob) {
       try {
-        await navigator.share({ files: [new File([ready], name, { type: ready.type })] })
+        await navigator.share({ files: [new File([out], name, { type: out.type })] })
         return
       } catch (err) {
         if ((err as Error).name === 'AbortError') return // closed the share sheet
         // Anything else (not allowed, unsupported): fall back to a download.
       }
     }
-    const exportPassport: Passport | undefined =
-      facePending && passport
-        ? { ...passport, faces: await faceRef.current.find(selected!, e.result.original).catch(() => null) }
-        : passport
-    const blob =
-      ready ??
-      (await exportImage(
-        e.result.original,
-        e.edited ?? e.result.mask,
-        fill ?? undefined,
-        e.result.colors,
-        format,
-        frame,
-        images.current,
-        shadow,
-        undefined,
-        exportPassport,
-        match,
-      ))
+    const blob = await out
     const a = document.createElement('a')
     a.href = URL.createObjectURL(blob)
     a.download = name
     a.click()
     setTimeout(() => URL.revokeObjectURL(a.href), 1000)
-  }, [
-    selected,
-    fill,
-    full,
-    framed,
-    editVersion,
-    format,
-    frame,
-    shadow,
-    shadowId,
-    match,
-    matchId,
-    passport,
-    passportId,
-    faces,
-  ])
+  }, [selected, format, renderCurrent])
+
+  // Clipboards take PNG only. write() gets the promise and is called before anything is awaited:
+  // Safari refuses it once the click has passed.
+  const copyImage = useCallback(async () => {
+    if (!selected || !entries.current.get(selected)?.result) return
+    setNotice(null) // so a second copy shows it again and restarts its time
+    try {
+      const png = Promise.resolve(renderCurrent('png'))
+      png.catch(() => {}) // reported below, also when there is no clipboard to hand it to
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+      setNotice(COPIED)
+    } catch {
+      setNotice("Couldn't copy the image. Use Download instead.")
+    }
+  }, [selected, renderCurrent])
 
   const saveSticker = useCallback(async () => {
     const e = selected ? entries.current.get(selected) : undefined
@@ -1485,7 +1520,7 @@ export default function App() {
       <div className="app__main" hidden={how.isOpen}>
         {notice && (
           <p className="notice" role="status">
-            <AlertIcon width={16} height={16} />
+            {notice === COPIED ? <CheckIcon width={16} height={16} /> : <AlertIcon width={16} height={16} />}
             {notice}
           </p>
         )}
@@ -1592,7 +1627,22 @@ export default function App() {
                   onCleanRetry={inpaint.retry}
                 />
               )}
-              <div className="sheet stage">
+              <div
+                className="sheet stage"
+                onContextMenu={(e) => {
+                  // A held finger or pen is sliding or brushing, and keeps the browser's own behaviour.
+                  const { pointerType } = e.nativeEvent as PointerEvent
+                  if (selectedItem?.state !== 'done' || !current?.result) return
+                  if (pointerType === 'touch' || pointerType === 'pen') return
+                  e.preventDefault()
+                  // The Menu key can report no position.
+                  const r = e.currentTarget.getBoundingClientRect()
+                  const atKeyboard = !e.clientX && !e.clientY
+                  setMenu(
+                    atKeyboard ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: e.clientX, y: e.clientY },
+                  )
+                }}
+              >
                 {(view === 'edit' || compareCatchingUp) && current?.result && current.edited ? (
                   <Suspense
                     fallback={
@@ -1763,6 +1813,18 @@ export default function App() {
               </aside>
             )}
           </main>
+        )}
+
+        {menu && hasResult && !how.isOpen && (
+          <ImageMenu
+            x={menu.x}
+            y={menu.y}
+            format={format}
+            share={shareFiles}
+            onCopy={copyImage}
+            onSave={save}
+            onClose={closeMenu}
+          />
         )}
 
         <Shortcuts open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} isMac={isMac} />

@@ -178,6 +178,9 @@ export async function draftPreview(
 
 export type Format = 'png' | 'webp' | 'jpg'
 
+/** The format's name as shown on buttons. */
+export const LABEL: Record<Format, string> = { png: 'PNG', webp: 'WebP', jpg: 'JPG' }
+
 const MIME: Record<Format, string> = { png: 'image/png', webp: 'image/webp', jpg: 'image/jpeg' }
 const QUALITY: Record<Format, number | undefined> = { png: undefined, webp: 0.9, jpg: 0.92 }
 

@@ -109,8 +109,8 @@ function expectPng(png: Buffer) {
 test('drop, cut out on the CPU, change the background, download', async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     localStorage.setItem('cutout:force-wasm', '1')
-    // Without Web Share the primary button is always "Download PNG".
-    Object.defineProperty(Navigator.prototype, 'canShare', { value: undefined, configurable: true })
+    // Sharing files works here, yet a computer must still get "Download PNG".
+    Object.defineProperty(Navigator.prototype, 'canShare', { value: () => true, configurable: true })
   })
 
   await page.goto('/')
@@ -130,6 +130,21 @@ test('drop, cut out on the CPU, change the background, download', async ({ page 
   for (const c of a.corners) expect(c.a).toBeLessThanOrEqual(10)
   expect(a.centre.a).toBeGreaterThanOrEqual(245)
   expect(a.centre.r).toBeGreaterThan(180)
+
+  // Right-click, Copy image: the clipboard holds the same full-size transparent PNG.
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await page.locator('.stage').click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Copy image' }).click()
+  await expect(page.getByText('Image copied')).toBeVisible()
+  const copied = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read()
+    const blob = await item.getType('image/png')
+    return [...new Uint8Array(await blob.arrayBuffer())]
+  })
+  const d = await sample(page, Buffer.from(copied))
+  expect([d.width, d.height]).toEqual([WIDTH, HEIGHT])
+  for (const c of d.corners) expect(c.a).toBeLessThanOrEqual(10)
+  expect(d.centre.a).toBeGreaterThanOrEqual(245)
 
   // White: corners are opaque white, the subject is unchanged.
   await page.getByRole('radio', { name: 'White' }).check({ force: true })

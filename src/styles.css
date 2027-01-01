@@ -1555,6 +1555,56 @@ kbd {
   box-shadow: 0 0 0 2px var(--paper);
 }
 
+/* The picture's right-click menu, placed at the pointer by ImageMenu. */
+.image-menu {
+  position: fixed;
+  inset: auto;
+  width: max-content;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: var(--lift);
+}
+
+.image-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  animation: drop 180ms var(--ease) backwards;
+}
+
+.image-menu__item {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 180ms var(--ease);
+}
+
+.image-menu__item:hover,
+.image-menu__item:focus {
+  background: var(--well);
+}
+
+.image-menu__item svg {
+  flex-shrink: 0;
+  color: var(--ink-2);
+}
+
 .appearance__panel {
   width: min(288px, calc(100vw - 16px));
   margin: auto;
